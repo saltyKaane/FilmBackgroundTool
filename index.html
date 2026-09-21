@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Film Background Tool</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+  <aside>
+    <div>
+      <h1>FILM <span class="dot">BACKGROUND</span> TOOL</h1>
+      <p class="sub">Mat a photo onto a solid background and export a new copy.</p>
+    </div>
+
+    <section>
+      <label for="fileInput">Photo</label>
+      <div id="drop" tabindex="0">Drop a photo here<br>or <strong>click to browse</strong></div>
+      <input type="file" id="fileInput" accept="image/*" class="hidden">
+    </section>
+
+    <section>
+      <label for="color">Background color</label>
+      <div class="colorRow">
+        <input type="color" id="color" value="#1d2026">
+        <input type="text" id="hex" value="#1D2026" spellcheck="false" maxlength="7">
+      </div>
+      <div class="swatches" id="swatches"></div>
+    </section>
+
+    <section>
+      <label for="preset">Export resolution</label>
+      <select id="preset">
+        <option value="original" selected>Original photo size</option>
+        <option value="1920x1080">1920 &#215; 1080 &#8212; HD landscape</option>
+        <option value="3840x2160">3840 &#215; 2160 &#8212; 4K UHD</option>
+        <option value="1080x1350">1080 &#215; 1350 &#8212; 4:5 portrait</option>
+        <option value="1080x1080">1080 &#215; 1080 &#8212; square</option>
+        <option value="2048x2048">2048 &#215; 2048 &#8212; square, large</option>
+        <option value="custom">Custom&#8230;</option>
+      </select>
+      <div class="customDims hidden" id="customDims">
+        <input type="number" id="cw" min="1" max="20000" placeholder="Width">
+        <span>&#215;</span>
+        <input type="number" id="ch" min="1" max="20000" placeholder="Height">
+      </div>
+    </section>
+
+    <section>
+      <label for="buffer">Buffer around photo</label>
+      <div class="bufferRow">
+        <input type="range" id="buffer" min="5" max="30" step="0.5" value="5">
+        <span id="bufferVal">5%</span>
+      </div>
+      <p class="hint">Margin on each side, as a % of the background. The minimum of 5% is enforced, so the photo's widest dimension always keeps at least that much room to the edge.</p>
+    </section>
+
+    <section>
+      <label for="format">Export format</label>
+      <select id="format">
+        <option value="png" selected>PNG</option>
+        <option value="jpeg">JPEG &#8212; quality 95</option>
+      </select>
+    </section>
+
+    <button id="exportBtn" disabled>Export copy</button>
+    <div id="status"></div>
+  </aside>
+
+  <main>
+    <div id="empty">Load a photo to see the preview</div>
+    <div id="previewWrap">
+      <canvas id="preview"></canvas>
+      <div id="previewInfo"></div>
+    </div>
+  </main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

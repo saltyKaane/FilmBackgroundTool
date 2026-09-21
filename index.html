@@ -30,21 +30,38 @@
     </section>
 
     <section>
-      <label for="preset">Export resolution</label>
-      <select id="preset">
-        <option value="original" selected>Original photo size</option>
-        <option value="1920x1080">1920 &#215; 1080 &#8212; HD landscape</option>
-        <option value="3840x2160">3840 &#215; 2160 &#8212; 4K UHD</option>
-        <option value="1080x1350">1080 &#215; 1350 &#8212; 4:5 portrait</option>
-        <option value="1080x1080">1080 &#215; 1080 &#8212; square</option>
-        <option value="2048x2048">2048 &#215; 2048 &#8212; square, large</option>
+      <label for="aspect">Background aspect ratio</label>
+      <select id="aspect">
+        <option value="photo" selected>Match photo</option>
+        <option value="1:1">Square &#8212; 1:1</option>
+        <option value="6:7">6 &#215; 7</option>
+        <option value="16:9">16 &#215; 9</option>
         <option value="custom">Custom&#8230;</option>
+      </select>
+      <select id="orientation" class="hidden">
+        <option value="auto" selected>Auto &#8212; follow photo</option>
+        <option value="landscape">Landscape</option>
+        <option value="portrait">Portrait</option>
       </select>
       <div class="customDims hidden" id="customDims">
         <input type="number" id="cw" min="1" max="20000" placeholder="Width">
         <span>&#215;</span>
         <input type="number" id="ch" min="1" max="20000" placeholder="Height">
       </div>
+    </section>
+
+    <section id="sizeSection">
+      <label for="size">Background size &#8212; long edge</label>
+      <select id="size">
+        <option value="native" selected>Photo's native resolution</option>
+        <option value="1080">1080 px</option>
+        <option value="2048">2048 px</option>
+        <option value="2560">2560 px</option>
+        <option value="3840">3840 px</option>
+        <option value="4096">4096 px</option>
+        <option value="custom">Custom&#8230;</option>
+      </select>
+      <input type="number" id="sizePx" class="hidden" min="16" max="20000" placeholder="Long edge in pixels">
     </section>
 
     <section>

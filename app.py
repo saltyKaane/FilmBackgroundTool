@@ -5,6 +5,7 @@ Run:  python3 app.py   (opens http://127.0.0.1:8765 in your browser)
 """
 
 import io
+import math
 import re
 import sys
 import threading
@@ -84,8 +85,9 @@ def load_source(data: bytes) -> Image.Image:
 def build_image(data: bytes, color_hex: str, width: int, height: int, buffer_pct: float, fmt: str):
     rgb = hex_to_rgb(color_hex)
     src = load_source(data)
-    inset = 1.0 - 2.0 * (buffer_pct / 100.0)
-    scale = min(inset * width / src.width, inset * height / src.height)
+    cap_w = max(1, width - 2 * math.ceil(buffer_pct / 100.0 * width))
+    cap_h = max(1, height - 2 * math.ceil(buffer_pct / 100.0 * height))
+    scale = min(cap_w / src.width, cap_h / src.height)
     new_w = max(1, int(src.width * scale))
     new_h = max(1, int(src.height * scale))
     resized = src.resize((new_w, new_h), Image.Resampling.LANCZOS)

@@ -3,14 +3,17 @@
 
   const $ = (id) => document.getElementById(id);
   const drop = $("drop"), fileInput = $("fileInput"), colorInput = $("color"),
-        hexInput = $("hex"), preset = $("preset"), customDims = $("customDims"),
-        cw = $("cw"), ch = $("ch"), buffer = $("buffer"), bufferVal = $("bufferVal"),
+        hexInput = $("hex"), aspect = $("aspect"), orientation = $("orientation"),
+        customDims = $("customDims"), cw = $("cw"), ch = $("ch"),
+        sizeSection = $("sizeSection"), size = $("size"), sizePx = $("sizePx"),
+        buffer = $("buffer"), bufferVal = $("bufferVal"),
         format = $("format"), exportBtn = $("exportBtn"), statusEl = $("status"),
         empty = $("empty"), previewWrap = $("previewWrap"),
         canvas = $("preview"), previewInfo = $("previewInfo"),
         swatches = $("swatches");
 
-  const MIN_BUFFER = 5, MAX_BUFFER = 30, MAX_DIM = 20000;
+  const MIN_BUFFER = 5, MAX_BUFFER = 30, MAX_DIM = 20000, MIN_LONG_EDGE = 16;
+  const ASPECTS = { "1:1": [1, 1], "6:7": [6, 7], "16:9": [16, 9] };
   let currentFile = null;
   let bitmap = null;
 
@@ -88,22 +91,43 @@
     return Math.min(Math.max(val, MIN_BUFFER), MAX_BUFFER);
   }
 
+  function longEdgePx() {
+    if (size.value === "native") return Math.max(srcW(), srcH());
+    if (size.value === "custom") {
+      const v = Math.round(parseFloat(sizePx.value));
+      if (!v || v < MIN_LONG_EDGE) return null;
+      return v;
+    }
+    return parseInt(size.value, 10);
+  }
+
   function outputDims() {
-    const p = preset.value;
-    if (p === "original") return [srcW(), srcH()];
-    if (p === "custom") {
+    if (aspect.value === "custom") {
       const w = Math.round(parseFloat(cw.value));
       const h = Math.round(parseFloat(ch.value));
       if (!w || !h || w < 1 || h < 1) return null;
       return [Math.min(w, MAX_DIM), Math.min(h, MAX_DIM)];
     }
-    const parts = p.split("x").map(Number);
-    return [parts[0], parts[1]];
+    let L = longEdgePx();
+    if (!L) return null;
+    L = Math.min(L, MAX_DIM);
+    if (aspect.value === "photo") {
+      if (srcW() >= srcH()) return [L, Math.max(1, Math.round(L * srcH() / srcW()))];
+      return [Math.max(1, Math.round(L * srcW() / srcH())), L];
+    }
+    if (aspect.value === "1:1") return [L, L];
+    const parts = ASPECTS[aspect.value];
+    const factor = Math.min(parts[0], parts[1]) / Math.max(parts[0], parts[1]);
+    const portrait = orientation.value === "portrait" ||
+                     (orientation.value === "auto" && srcH() > srcW());
+    const short = Math.max(1, Math.round(L * factor));
+    return portrait ? [short, L] : [L, short];
   }
 
   function layout(W, H, bufPct) {
-    const inset = 1 - 2 * (bufPct / 100);
-    const scale = Math.min(inset * W / srcW(), inset * H / srcH());
+    const capW = Math.max(1, W - 2 * Math.ceil(bufPct / 100 * W));
+    const capH = Math.max(1, H - 2 * Math.ceil(bufPct / 100 * H));
+    const scale = Math.min(capW / srcW(), capH / srcH());
     return {
       nw: Math.max(1, Math.floor(srcW() * scale)),
       nh: Math.max(1, Math.floor(srcH() * scale))
@@ -117,8 +141,9 @@
     const dims = outputDims();
 
     if (!dims) {
-      previewInfo.textContent = "Enter a custom width and height.";
+      previewInfo.textContent = "Enter the missing background dimensions.";
       exportBtn.disabled = true;
+      canvas.style.display = "none";
       return;
     }
     const W = dims[0], H = dims[1];
@@ -133,6 +158,7 @@
 
     canvas.width = pw;
     canvas.height = ph;
+    canvas.style.display = "";
     const ctx = canvas.getContext("2d");
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
@@ -158,7 +184,7 @@
   async function exportCopy() {
     if (!currentFile || !bitmap) return;
     const dims = outputDims();
-    if (!dims) { setStatus("Enter a custom width and height.", true); return; }
+    if (!dims) { setStatus("Enter the missing background dimensions.", true); return; }
     const bufPct = clampBuffer(buffer.value);
     exportBtn.disabled = true;
     exportBtn.textContent = "Exporting\u2026";
@@ -225,10 +251,18 @@
     }
   });
 
-  preset.addEventListener("change", () => {
-    customDims.classList.toggle("hidden", preset.value !== "custom");
-    render();
-  });
+  function syncControls() {
+    const a = aspect.value;
+    customDims.classList.toggle("hidden", a !== "custom");
+    orientation.classList.toggle("hidden", !(a === "6:7" || a === "16:9"));
+    sizeSection.classList.toggle("hidden", a === "custom");
+    sizePx.classList.toggle("hidden", size.value !== "custom");
+  }
+
+  aspect.addEventListener("change", () => { syncControls(); render(); });
+  orientation.addEventListener("change", render);
+  size.addEventListener("change", () => { syncControls(); render(); });
+  sizePx.addEventListener("input", render);
   cw.addEventListener("input", render);
   ch.addEventListener("input", render);
   buffer.addEventListener("input", render);

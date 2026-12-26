@@ -6,6 +6,8 @@ Mat a photo onto a solid-color background, preview the result, and export a new 
 
 ![Film Background Tool showing a photo on a white square background](docs/gui-sample.png)
 
+The screenshot shows an earlier output field; the current batch controls use **Choose output folder**.
+
 ## Requirements
 
 - Python 3
@@ -40,10 +42,10 @@ The aspect ratio can match the photo, be square, 6:7, 16:9, or use custom dimens
 ### A folder of photos
 
 1. Click **Choose a folder** and select the folder containing the photos.
-2. Enter an **output folder path** on the computer running the Python server. The app creates the folder if needed.
+2. Click **Choose output folder** and select where to save the processed copies. The browser will ask for write access to that folder.
 3. Set the background and export options, then click **Export folder**.
 
-The first selected photo appears in the preview. The same settings are applied to every selected image. Batch export supports up to 500 images per request and reports any files it could not process. Exported filenames include the output dimensions, and duplicate names in the same batch receive a number suffix.
+The first selected photo appears in the preview. The same settings are applied to every selected image. Batch export reports any files it could not process. Exported filenames include the output dimensions, and duplicate names in the same batch receive a number suffix. Folder export requires a browser that supports the folder picker and local file writing.
 
 ## Notes
 

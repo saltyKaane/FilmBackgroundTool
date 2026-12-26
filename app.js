@@ -3,7 +3,8 @@
 
   const $ = (id) => document.getElementById(id);
   const drop = $("drop"), fileInput = $("fileInput"), batchBtn = $("batchBtn"),
-        batchInput = $("batchInput"), batchInfo = $("batchInfo"), outputPath = $("outputPath"),
+        batchInput = $("batchInput"), batchInfo = $("batchInfo"),
+        outputFolderBtn = $("outputFolderBtn"), outputFolderInfo = $("outputFolderInfo"),
         batchExportBtn = $("batchExportBtn"), colorInput = $("color"),
         hexInput = $("hex"), aspect = $("aspect"), orientation = $("orientation"),
         customDims = $("customDims"), cw = $("cw"), ch = $("ch"),
@@ -19,6 +20,7 @@
   let currentFile = null;
   let bitmap = null;
   let batchFiles = [];
+  let outputFolder = null;
 
   const SWATCHES = ["#FFFFFF", "#F4F1EA", "#9AA0A8", "#2B2F36", "#111111", "#D9A441"];
   for (const c of SWATCHES) {
@@ -206,7 +208,7 @@
         throw new Error(info.error || "Export failed (HTTP " + res.status + ")");
       }
       const blob = await res.blob();
-       const name = buildFilename(currentFile, dims[0], dims[1]);
+      const name = buildFilename(currentFile, dims[0], dims[1]);
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
@@ -224,43 +226,81 @@
     }
   }
 
-  function appendBatchSettings(fd) {
-    fd.append("color", colorInput.value);
-    fd.append("buffer", clampBuffer(buffer.value));
-    fd.append("format", format.value);
-    fd.append("aspect", aspect.value);
-    fd.append("orientation", orientation.value);
-    fd.append("size", size.value);
-    fd.append("size_px", sizePx.value);
-    fd.append("custom_width", cw.value);
-    fd.append("custom_height", ch.value);
-    fd.append("output_path", outputPath.value.trim());
+  async function chooseOutputFolder() {
+    if (!window.showDirectoryPicker) {
+      setStatus("This browser does not support choosing an output folder. Open the app in a browser with folder access support.", true);
+      return;
+    }
+    try {
+      outputFolder = await window.showDirectoryPicker({ mode: "readwrite" });
+      outputFolderInfo.textContent = "Output folder: " + outputFolder.name;
+      batchExportBtn.disabled = !batchFiles.length;
+      setStatus("");
+    } catch (err) {
+      if (err.name !== "AbortError") setStatus("Could not select output folder: " + err.message, true);
+    }
   }
 
   async function exportBatch() {
-    if (!batchFiles.length || !outputPath.value.trim()) return;
+    if (!batchFiles.length || !outputFolder) return;
     batchExportBtn.disabled = true;
     batchExportBtn.textContent = "Exporting...";
     setStatus("Exporting " + batchFiles.length + " photos...");
     try {
-      const fd = new FormData();
-      appendBatchSettings(fd);
+      const permission = await outputFolder.queryPermission({ mode: "readwrite" });
+      if (permission !== "granted" &&
+          await outputFolder.requestPermission({ mode: "readwrite" }) !== "granted") {
+        throw new Error("Write access to the output folder was not granted.");
+      }
+      let exported = 0;
+      const errors = [];
+      const usedNames = new Set();
       for (const file of batchFiles) {
-        fd.append("images", file, file.webkitRelativePath || file.name);
+        try {
+          const image = await loadBitmap(file);
+          const dims = outputDims(image.naturalWidth || image.width, image.naturalHeight || image.height);
+          if (image.close) image.close();
+          if (!dims) throw new Error("Enter the missing background dimensions.");
+          const fd = new FormData();
+          fd.append("image", file, file.name);
+          fd.append("color", colorInput.value);
+          fd.append("width", dims[0]);
+          fd.append("height", dims[1]);
+          fd.append("buffer", clampBuffer(buffer.value));
+          fd.append("format", format.value);
+          const res = await fetch("/api/export", { method: "POST", body: fd });
+          if (!res.ok) {
+            const info = await res.json().catch(() => ({}));
+            throw new Error(info.error || "Export failed (HTTP " + res.status + ")");
+          }
+          const baseName = buildFilename(file, dims[0], dims[1]);
+          const ext = format.value === "jpeg" ? ".jpg" : ".png";
+          const stem = baseName.slice(0, -ext.length);
+          let name = baseName, suffix = 2;
+          while (usedNames.has(name)) name = stem + "_" + suffix++ + ext;
+          const handle = await outputFolder.getFileHandle(name, { create: true });
+          const writer = await handle.createWritable();
+          try {
+            await writer.write(await res.blob());
+            await writer.close();
+          } catch (err) {
+            await writer.abort();
+            throw err;
+          }
+          usedNames.add(name);
+          exported++;
+        } catch (err) {
+          errors.push(file.name + ": " + err.message);
+        }
+        setStatus("Exported " + exported + " of " + batchFiles.length + " photos...");
       }
-      const res = await fetch("/api/batch-export", { method: "POST", body: fd });
-      const result = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(result.error || "Batch export failed (HTTP " + res.status + ")");
-      const failed = result.failed ? " " + result.failed + " failed." : "";
-      setStatus("Exported " + result.exported + " photos to " + result.directory + "." + failed,
-        result.failed > 0);
-      if (result.failed > 0) {
-        batchInfo.textContent = result.errors.map((item) => item.file + ": " + item.error).join(" | ");
-      }
+      setStatus("Exported " + exported + " photos to " + outputFolder.name + "." +
+        (errors.length ? " " + errors.length + " failed." : ""), errors.length > 0);
+      if (errors.length) batchInfo.textContent = errors.join(" | ");
     } catch (err) {
       setStatus(err.message, true);
     } finally {
-      batchExportBtn.disabled = false;
+      batchExportBtn.disabled = !batchFiles.length || !outputFolder;
       batchExportBtn.textContent = "Export folder";
     }
   }
@@ -287,12 +327,10 @@
     }
     batchInfo.textContent = batchFiles.length + " photo" +
       (batchFiles.length === 1 ? "" : "s") + " selected.";
-    batchExportBtn.disabled = !outputPath.value.trim();
+    batchExportBtn.disabled = !outputFolder;
     loadFile(batchFiles[0]);
   });
-  outputPath.addEventListener("input", () => {
-    batchExportBtn.disabled = !batchFiles.length || !outputPath.value.trim();
-  });
+  outputFolderBtn.addEventListener("click", chooseOutputFolder);
   ["dragenter", "dragover"].forEach((ev) =>
     drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("over"); }));
   ["dragleave", "drop"].forEach((ev) =>

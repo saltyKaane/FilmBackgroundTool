@@ -24,8 +24,9 @@
       <label for="batchBtn">Batch folder</label>
       <button type="button" id="batchBtn" class="secondaryBtn">Choose a folder</button>
       <input type="file" id="batchInput" accept="image/*" webkitdirectory directory multiple class="hidden">
-      <div id="batchInfo" class="hint">Select the folder containing the photos, then enter where the processed copies should go.</div>
-      <input type="text" id="outputPath" placeholder="Output folder path, e.g. /home/you/photos/post" spellcheck="false">
+      <div id="batchInfo" class="hint">Select the folder containing the photos, then choose where to save the processed copies.</div>
+      <button type="button" id="outputFolderBtn" class="secondaryBtn">Choose output folder</button>
+      <div id="outputFolderInfo" class="hint">No output folder selected.</div>
       <button type="button" id="batchExportBtn" class="secondaryBtn" disabled>Export folder</button>
     </section>
 

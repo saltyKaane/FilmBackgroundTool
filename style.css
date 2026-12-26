@@ -67,7 +67,7 @@ input[type="color"] {
   padding: 2px; border: 1px solid var(--border);
   border-radius: 8px; background: var(--panel-2); cursor: pointer;
 }
-#hex {
+#hex, #outputPath {
   flex: 1; height: 34px;
   background: var(--panel-2); border: 1px solid var(--border);
   border-radius: 8px; color: var(--text);
@@ -107,6 +107,17 @@ input[type="range"] { flex: 1; accent-color: var(--accent); }
 }
 #exportBtn:hover:not(:disabled) { filter: brightness(1.08); }
 #exportBtn:disabled { opacity: .4; cursor: not-allowed; }
+.secondaryBtn {
+  min-height: 34px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-2);
+  color: var(--text);
+  font: 600 13px/1 system-ui, sans-serif;
+  cursor: pointer;
+}
+.secondaryBtn:hover:not(:disabled) { border-color: var(--accent); }
+.secondaryBtn:disabled { opacity: .4; cursor: not-allowed; }
 #status { min-height: 18px; font-size: 12.5px; color: var(--muted); word-break: break-word; }
 #status.error { color: var(--danger); }
 

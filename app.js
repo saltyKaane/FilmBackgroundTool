@@ -2,7 +2,9 @@
   "use strict";
 
   const $ = (id) => document.getElementById(id);
-  const drop = $("drop"), fileInput = $("fileInput"), colorInput = $("color"),
+  const drop = $("drop"), fileInput = $("fileInput"), batchBtn = $("batchBtn"),
+        batchInput = $("batchInput"), batchInfo = $("batchInfo"), outputPath = $("outputPath"),
+        batchExportBtn = $("batchExportBtn"), colorInput = $("color"),
         hexInput = $("hex"), aspect = $("aspect"), orientation = $("orientation"),
         customDims = $("customDims"), cw = $("cw"), ch = $("ch"),
         sizeSection = $("sizeSection"), size = $("size"), sizePx = $("sizePx"),
@@ -16,6 +18,7 @@
   const ASPECTS = { "1:1": [1, 1], "6:7": [6, 7], "16:9": [16, 9] };
   let currentFile = null;
   let bitmap = null;
+  let batchFiles = [];
 
   const SWATCHES = ["#FFFFFF", "#F4F1EA", "#9AA0A8", "#2B2F36", "#111111", "#D9A441"];
   for (const c of SWATCHES) {
@@ -91,8 +94,8 @@
     return Math.min(Math.max(val, MIN_BUFFER), MAX_BUFFER);
   }
 
-  function longEdgePx() {
-    if (size.value === "native") return Math.max(srcW(), srcH());
+  function longEdgePx(width, height) {
+    if (size.value === "native") return Math.max(width, height);
     if (size.value === "custom") {
       const v = Math.round(parseFloat(sizePx.value));
       if (!v || v < MIN_LONG_EDGE) return null;
@@ -101,25 +104,25 @@
     return parseInt(size.value, 10);
   }
 
-  function outputDims() {
+  function outputDims(width = srcW(), height = srcH()) {
     if (aspect.value === "custom") {
       const w = Math.round(parseFloat(cw.value));
       const h = Math.round(parseFloat(ch.value));
       if (!w || !h || w < 1 || h < 1) return null;
       return [Math.min(w, MAX_DIM), Math.min(h, MAX_DIM)];
     }
-    let L = longEdgePx();
+    let L = longEdgePx(width, height);
     if (!L) return null;
     L = Math.min(L, MAX_DIM);
     if (aspect.value === "photo") {
-      if (srcW() >= srcH()) return [L, Math.max(1, Math.round(L * srcH() / srcW()))];
-      return [Math.max(1, Math.round(L * srcW() / srcH())), L];
+      if (width >= height) return [L, Math.max(1, Math.round(L * height / width))];
+      return [Math.max(1, Math.round(L * width / height)), L];
     }
     if (aspect.value === "1:1") return [L, L];
     const parts = ASPECTS[aspect.value];
     const factor = Math.min(parts[0], parts[1]) / Math.max(parts[0], parts[1]);
     const portrait = orientation.value === "portrait" ||
-                     (orientation.value === "auto" && srcH() > srcW());
+                     (orientation.value === "auto" && height > width);
     const short = Math.max(1, Math.round(L * factor));
     return portrait ? [short, L] : [L, short];
   }
@@ -175,8 +178,8 @@
     exportBtn.disabled = false;
   }
 
-  function buildFilename(W, H) {
-    const stem = currentFile.name.replace(/\.[^.]+$/, "").replace(/[^\w.-]+/g, "_") || "photo";
+  function buildFilename(file, W, H) {
+    const stem = file.name.replace(/\.[^.]+$/, "").replace(/[^\w.-]+/g, "_") || "photo";
     const ext = format.value === "jpeg" ? ".jpg" : ".png";
     return stem + "_bg_" + W + "x" + H + ext;
   }
@@ -203,7 +206,7 @@
         throw new Error(info.error || "Export failed (HTTP " + res.status + ")");
       }
       const blob = await res.blob();
-      const name = buildFilename(dims[0], dims[1]);
+       const name = buildFilename(currentFile, dims[0], dims[1]);
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
@@ -221,6 +224,47 @@
     }
   }
 
+  function appendBatchSettings(fd) {
+    fd.append("color", colorInput.value);
+    fd.append("buffer", clampBuffer(buffer.value));
+    fd.append("format", format.value);
+    fd.append("aspect", aspect.value);
+    fd.append("orientation", orientation.value);
+    fd.append("size", size.value);
+    fd.append("size_px", sizePx.value);
+    fd.append("custom_width", cw.value);
+    fd.append("custom_height", ch.value);
+    fd.append("output_path", outputPath.value.trim());
+  }
+
+  async function exportBatch() {
+    if (!batchFiles.length || !outputPath.value.trim()) return;
+    batchExportBtn.disabled = true;
+    batchExportBtn.textContent = "Exporting...";
+    setStatus("Exporting " + batchFiles.length + " photos...");
+    try {
+      const fd = new FormData();
+      appendBatchSettings(fd);
+      for (const file of batchFiles) {
+        fd.append("images", file, file.webkitRelativePath || file.name);
+      }
+      const res = await fetch("/api/batch-export", { method: "POST", body: fd });
+      const result = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(result.error || "Batch export failed (HTTP " + res.status + ")");
+      const failed = result.failed ? " " + result.failed + " failed." : "";
+      setStatus("Exported " + result.exported + " photos to " + result.directory + "." + failed,
+        result.failed > 0);
+      if (result.failed > 0) {
+        batchInfo.textContent = result.errors.map((item) => item.file + ": " + item.error).join(" | ");
+      }
+    } catch (err) {
+      setStatus(err.message, true);
+    } finally {
+      batchExportBtn.disabled = false;
+      batchExportBtn.textContent = "Export folder";
+    }
+  }
+
   drop.addEventListener("click", () => fileInput.click());
   drop.addEventListener("keydown", (e) => {
     if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fileInput.click(); }
@@ -228,6 +272,26 @@
   fileInput.addEventListener("change", () => {
     loadFile(fileInput.files[0]);
     fileInput.value = "";
+  });
+  batchBtn.addEventListener("click", async () => {
+    batchInput.click();
+  });
+  batchInput.addEventListener("change", () => {
+    batchFiles = Array.from(batchInput.files).filter((file) =>
+      !file.type || file.type.startsWith("image/"));
+    batchInput.value = "";
+    if (!batchFiles.length) {
+      batchInfo.textContent = "No image files found in that folder.";
+      batchExportBtn.disabled = true;
+      return;
+    }
+    batchInfo.textContent = batchFiles.length + " photo" +
+      (batchFiles.length === 1 ? "" : "s") + " selected.";
+    batchExportBtn.disabled = !outputPath.value.trim();
+    loadFile(batchFiles[0]);
+  });
+  outputPath.addEventListener("input", () => {
+    batchExportBtn.disabled = !batchFiles.length || !outputPath.value.trim();
   });
   ["dragenter", "dragover"].forEach((ev) =>
     drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("over"); }));
@@ -269,4 +333,5 @@
   format.addEventListener("change", render);
   window.addEventListener("resize", render);
   exportBtn.addEventListener("click", exportCopy);
+  batchExportBtn.addEventListener("click", exportBatch);
 })();

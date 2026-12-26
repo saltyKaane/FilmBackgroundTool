@@ -5,6 +5,7 @@ Run:  python3 app.py   (opens http://127.0.0.1:8765 in your browser)
 """
 
 import io
+import json
 import math
 import re
 import sys
@@ -29,6 +30,11 @@ STATIC = {
 MAX_DIM = 20000
 MIN_BUFFER = 5.0
 MAX_BUFFER = 40.0
+MAX_BATCH_FILES = 500
+
+
+def js_round(value: float) -> int:
+    return math.floor(value + 0.5)
 
 
 def parse_multipart(body: bytes, content_type: str):
@@ -58,7 +64,7 @@ def parse_multipart(body: bytes, content_type: str):
         name = name_match.group(1)
         file_match = re.search(r'filename="([^"]*)"', disposition)
         if file_match is not None:
-            files[name] = {"filename": file_match.group(1), "data": content}
+            files.setdefault(name, []).append({"filename": file_match.group(1), "data": content})
         else:
             fields[name] = content.decode()
     return fields, files
@@ -80,6 +86,41 @@ def load_source(data: bytes) -> Image.Image:
     elif src.mode != "RGB":
         src = src.convert("RGB")
     return src
+
+
+def output_dimensions(src: Image.Image, fields: dict[str, str]):
+    aspect = fields.get("aspect", "photo")
+    if aspect == "custom":
+        width = int(fields.get("custom_width", ""))
+        height = int(fields.get("custom_height", ""))
+        return min(width, MAX_DIM), min(height, MAX_DIM)
+
+    size = fields.get("size", "native")
+    if size == "native":
+        long_edge = max(src.width, src.height)
+    elif size == "custom":
+        long_edge = int(fields.get("size_px", ""))
+    else:
+        long_edge = int(size)
+    long_edge = min(long_edge, MAX_DIM)
+
+    if aspect == "photo":
+        if src.width >= src.height:
+            return long_edge, max(1, js_round(long_edge * src.height / src.width))
+        return max(1, js_round(long_edge * src.width / src.height)), long_edge
+    if aspect == "1:1":
+        return long_edge, long_edge
+    if aspect == "6:7":
+        ratio = 6 / 7
+    elif aspect == "16:9":
+        ratio = 9 / 16
+    else:
+        raise ValueError("invalid background aspect ratio")
+    portrait = fields.get("orientation") == "portrait" or (
+        fields.get("orientation", "auto") == "auto" and src.height > src.width
+    )
+    short = max(1, js_round(long_edge * ratio))
+    return (short, long_edge) if portrait else (long_edge, short)
 
 
 def build_image(data: bytes, color_hex: str, width: int, height: int, buffer_pct: float, fmt: str):
@@ -127,14 +168,22 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_POST(self):
-        if self.path != "/api/export":
+        if self.path not in ("/api/export", "/api/batch-export"):
             self.send_error(404)
             return
         try:
-            result = self.handle_export()
+            result = self.handle_batch_export() if self.path == "/api/batch-export" else self.handle_export()
         except Exception as exc:
-            payload = f'{{"error": {json_quote(str(exc))}}}'.encode()
+            payload = json.dumps({"error": str(exc)}).encode()
             self.send_response(400)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
+        if self.path == "/api/batch-export":
+            payload = json.dumps(result).encode()
+            self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(payload)))
             self.end_headers()
@@ -152,7 +201,8 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", 0))
         body = self.rfile.read(length)
         fields, files = parse_multipart(body, self.headers.get("Content-Type", ""))
-        image = files.get("image")
+        image_entries = files.get("image", [])
+        image = image_entries[0] if image_entries else None
         if image is None or not image["data"]:
             raise ValueError("no image file provided")
         try:
@@ -174,6 +224,65 @@ class Handler(BaseHTTPRequestHandler):
         data, mime, ext = build_image(image["data"], color_hex, width, height, buffer_pct, fmt)
         stem = re.sub(r"[^A-Za-z0-9_.-]+", "_", Path(image["filename"]).stem) or "photo"
         return data, mime, f"{stem}_bg_{width}x{height}{ext}"
+
+    def handle_batch_export(self):
+        length = int(self.headers.get("Content-Length", 0))
+        body = self.rfile.read(length)
+        fields, files = parse_multipart(body, self.headers.get("Content-Type", ""))
+        images = files.get("images", [])
+        if not images:
+            raise ValueError("no images provided")
+        if len(images) > MAX_BATCH_FILES:
+            raise ValueError(f"batch is limited to {MAX_BATCH_FILES} images")
+
+        output_path = fields.get("output_path", "").strip()
+        if not output_path:
+            raise ValueError("output folder path is required")
+        output_dir = Path(output_path).expanduser().resolve()
+        output_dir.mkdir(parents=True, exist_ok=True)
+
+        color_hex = fields.get("color", "#ffffff")
+        fmt = fields.get("format", "png")
+        if fmt not in ("png", "jpeg"):
+            raise ValueError("format must be png or jpeg")
+        try:
+            buffer_pct = float(fields.get("buffer", ""))
+        except ValueError:
+            raise ValueError("buffer must be a number")
+        buffer_pct = min(max(buffer_pct, MIN_BUFFER), MAX_BUFFER)
+
+        exported = []
+        errors = []
+        used_names = set()
+        for image in images:
+            try:
+                src = load_source(image["data"])
+                width, height = output_dimensions(src, fields)
+                if not (1 <= width <= MAX_DIM and 1 <= height <= MAX_DIM):
+                    raise ValueError(f"background dimensions must be between 1 and {MAX_DIM}")
+                data, _, ext = build_image(image["data"], color_hex, width, height, buffer_pct, fmt)
+                stem = re.sub(r"[^A-Za-z0-9_.-]+", "_", Path(image["filename"]).stem) or "photo"
+                filename = f"{stem}_bg_{width}x{height}{ext}"
+                if filename in used_names:
+                    base = Path(filename).stem
+                    suffix = 2
+                    while f"{base}_{suffix}{ext}" in used_names:
+                        suffix += 1
+                    filename = f"{base}_{suffix}{ext}"
+                used_names.add(filename)
+                (output_dir / filename).write_bytes(data)
+                exported.append(filename)
+            except Exception as exc:
+                errors.append({"file": image["filename"], "error": str(exc)})
+        if not exported and errors:
+            raise ValueError(f"could not export any images: {errors[0]['error']}")
+        return {
+            "exported": len(exported),
+            "failed": len(errors),
+            "files": exported,
+            "errors": errors,
+            "directory": str(output_dir),
+        }
 
     def log_message(self, fmt, *args):
         sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))

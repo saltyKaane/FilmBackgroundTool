@@ -42,12 +42,12 @@ The aspect ratio can match the photo, be square, 6:7, 16:9, or use custom dimens
 ### A folder of photos
 
 1. Click **Choose a folder** and select the folder containing the photos.
-2. Click **Choose output folder** and select where to save the processed copies. The browser will ask for write access to that folder.
+2. Click **Choose output folder** and select where to save the processed copies in the system dialog.
 3. Set the background and export options, then click **Export folder**.
 
-The first selected photo appears in the preview. The same settings are applied to every selected image. Batch export reports any files it could not process. Exported filenames include the output dimensions, and duplicate names in the same batch receive a number suffix. Folder export requires a browser that supports the folder picker and local file writing.
+The first selected photo appears in the preview. The same settings are applied to every selected image. Batch export supports up to 500 images per request and reports any files it could not process. Exported filenames include the output dimensions, and duplicate names in the same batch receive a number suffix. The Python app writes to the selected folder, including writable mounted shares.
 
-If the browser says a folder "contains system files," create a dedicated subfolder inside it (for example, `Documents/FilmBackgroundExports`) and select that subfolder. Browsers can block access to broad folders such as Documents or Downloads for security reasons.
+On Linux, the system dialog uses `zenity`; install it if your system does not already provide it. On other systems, the app uses Python's `tkinter` folder dialog.
 
 ## Notes
 

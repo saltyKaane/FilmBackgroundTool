@@ -20,7 +20,7 @@
   let currentFile = null;
   let bitmap = null;
   let batchFiles = [];
-  let outputFolder = null;
+  let outputPath = "";
 
   const SWATCHES = ["#FFFFFF", "#F4F1EA", "#9AA0A8", "#2B2F36", "#111111", "#D9A441"];
   for (const c of SWATCHES) {
@@ -226,85 +226,65 @@
     }
   }
 
+  function appendBatchSettings(fd) {
+    fd.append("color", colorInput.value);
+    fd.append("buffer", clampBuffer(buffer.value));
+    fd.append("format", format.value);
+    fd.append("aspect", aspect.value);
+    fd.append("orientation", orientation.value);
+    fd.append("size", size.value);
+    fd.append("size_px", sizePx.value);
+    fd.append("custom_width", cw.value);
+    fd.append("custom_height", ch.value);
+    fd.append("output_path", outputPath);
+  }
+
   async function chooseOutputFolder() {
-    if (!window.showDirectoryPicker) {
-      setStatus("This browser does not support choosing an output folder. Open the app in a browser with folder access support.", true);
-      return;
-    }
+    outputFolderBtn.disabled = true;
+    setStatus("Opening output folder dialog...");
     try {
-      outputFolder = await window.showDirectoryPicker({ mode: "readwrite" });
-      outputFolderInfo.textContent = "Output folder: " + outputFolder.name;
-      batchExportBtn.disabled = !batchFiles.length;
-      setStatus("");
-    } catch (err) {
-      if (err.name === "AbortError") {
-        setStatus("Output folder selection was canceled or blocked. If the browser says this folder contains system files, create a new subfolder inside it and select that subfolder.", true);
+      const res = await fetch("/api/select-output-folder", { method: "POST" });
+      const result = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(result.error || "Could not open output folder dialog.");
+      if (result.directory) {
+        outputPath = result.directory;
+        outputFolderInfo.textContent = "Output folder: " + outputPath;
+        batchExportBtn.disabled = !batchFiles.length;
+        setStatus("");
       } else {
-        setStatus("Could not select output folder: " + err.message, true);
+        setStatus("Output folder selection canceled.");
       }
+    } catch (err) {
+      setStatus(err.message, true);
+    } finally {
+      outputFolderBtn.disabled = false;
     }
   }
 
   async function exportBatch() {
-    if (!batchFiles.length || !outputFolder) return;
+    if (!batchFiles.length || !outputPath) return;
     batchExportBtn.disabled = true;
     batchExportBtn.textContent = "Exporting...";
     setStatus("Exporting " + batchFiles.length + " photos...");
     try {
-      const permission = await outputFolder.queryPermission({ mode: "readwrite" });
-      if (permission !== "granted" &&
-          await outputFolder.requestPermission({ mode: "readwrite" }) !== "granted") {
-        throw new Error("Write access to the output folder was not granted.");
-      }
-      let exported = 0;
-      const errors = [];
-      const usedNames = new Set();
+      const fd = new FormData();
+      appendBatchSettings(fd);
       for (const file of batchFiles) {
-        try {
-          const image = await loadBitmap(file);
-          const dims = outputDims(image.naturalWidth || image.width, image.naturalHeight || image.height);
-          if (image.close) image.close();
-          if (!dims) throw new Error("Enter the missing background dimensions.");
-          const fd = new FormData();
-          fd.append("image", file, file.name);
-          fd.append("color", colorInput.value);
-          fd.append("width", dims[0]);
-          fd.append("height", dims[1]);
-          fd.append("buffer", clampBuffer(buffer.value));
-          fd.append("format", format.value);
-          const res = await fetch("/api/export", { method: "POST", body: fd });
-          if (!res.ok) {
-            const info = await res.json().catch(() => ({}));
-            throw new Error(info.error || "Export failed (HTTP " + res.status + ")");
-          }
-          const baseName = buildFilename(file, dims[0], dims[1]);
-          const ext = format.value === "jpeg" ? ".jpg" : ".png";
-          const stem = baseName.slice(0, -ext.length);
-          let name = baseName, suffix = 2;
-          while (usedNames.has(name)) name = stem + "_" + suffix++ + ext;
-          const handle = await outputFolder.getFileHandle(name, { create: true });
-          const writer = await handle.createWritable();
-          try {
-            await writer.write(await res.blob());
-            await writer.close();
-          } catch (err) {
-            await writer.abort();
-            throw err;
-          }
-          usedNames.add(name);
-          exported++;
-        } catch (err) {
-          errors.push(file.name + ": " + err.message);
-        }
-        setStatus("Exported " + exported + " of " + batchFiles.length + " photos...");
+        fd.append("images", file, file.webkitRelativePath || file.name);
       }
-      setStatus("Exported " + exported + " photos to " + outputFolder.name + "." +
-        (errors.length ? " " + errors.length + " failed." : ""), errors.length > 0);
-      if (errors.length) batchInfo.textContent = errors.join(" | ");
+      const res = await fetch("/api/batch-export", { method: "POST", body: fd });
+      const result = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(result.error || "Batch export failed (HTTP " + res.status + ")");
+      const failed = result.failed ? " " + result.failed + " failed." : "";
+      setStatus("Exported " + result.exported + " photos to " + result.directory + "." + failed,
+        result.failed > 0);
+      if (result.failed > 0) {
+        batchInfo.textContent = result.errors.map((item) => item.file + ": " + item.error).join(" | ");
+      }
     } catch (err) {
       setStatus(err.message, true);
     } finally {
-      batchExportBtn.disabled = !batchFiles.length || !outputFolder;
+      batchExportBtn.disabled = false;
       batchExportBtn.textContent = "Export folder";
     }
   }
@@ -331,7 +311,7 @@
     }
     batchInfo.textContent = batchFiles.length + " photo" +
       (batchFiles.length === 1 ? "" : "s") + " selected.";
-    batchExportBtn.disabled = !outputFolder;
+    batchExportBtn.disabled = !outputPath;
     loadFile(batchFiles[0]);
   });
   outputFolderBtn.addEventListener("click", chooseOutputFolder);

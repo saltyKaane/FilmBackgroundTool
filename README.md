@@ -47,6 +47,8 @@ The aspect ratio can match the photo, be square, 6:7, 16:9, or use custom dimens
 
 The first selected photo appears in the preview. The same settings are applied to every selected image. Batch export reports any files it could not process. Exported filenames include the output dimensions, and duplicate names in the same batch receive a number suffix. Folder export requires a browser that supports the folder picker and local file writing.
 
+If the browser says a folder "contains system files," create a dedicated subfolder inside it (for example, `Documents/FilmBackgroundExports`) and select that subfolder. Browsers can block access to broad folders such as Documents or Downloads for security reasons.
+
 ## Notes
 
 - Exports are new files; the source photos are not modified.

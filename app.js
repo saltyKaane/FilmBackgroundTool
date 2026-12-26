@@ -237,7 +237,11 @@
       batchExportBtn.disabled = !batchFiles.length;
       setStatus("");
     } catch (err) {
-      if (err.name !== "AbortError") setStatus("Could not select output folder: " + err.message, true);
+      if (err.name === "AbortError") {
+        setStatus("Output folder selection was canceled or blocked. If the browser says this folder contains system files, create a new subfolder inside it and select that subfolder.", true);
+      } else {
+        setStatus("Could not select output folder: " + err.message, true);
+      }
     }
   }
 
